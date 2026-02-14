@@ -1,0 +1,91 @@
+pipeline {
+    agent any
+    
+    environment {
+        AWS_ACCOUNT_ID = '533267416130'  // Your account ID
+        AWS_REGION = 'us-east-1'
+        ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+        IMAGE_NAME = 'my-app'  // Change to your app name
+        IMAGE_TAG = "${BUILD_NUMBER}"
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                echo 'Getting source code...'
+                // If you have a repo, use:
+                // git branch: 'main', url: 'https://github.com/olayusuf22/jenkins-pipeline-cft.git'
+                
+                // For now, just echo
+                echo 'Source code checked out'
+            }
+        }
+        
+        stage('Build Docker Image') {
+            steps {
+                echo 'Building Docker image...'
+                script {
+                    // Create a simple Dockerfile if you don't have one
+                    sh '''
+                        cat > Dockerfile << 'EOF'
+FROM nginx:alpine
+RUN echo '<h1>Hello from Jenkins Pipeline!</h1>' > /usr/share/nginx/html/index.html
+EXPOSE 80
+EOF
+                    '''
+                    
+                    // Build the image
+                    sh "docker build -t ${IMAGE_NAME}:${IMAGE_TAG} ."
+                    sh "docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+                    sh "docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${ECR_REGISTRY}/${IMAGE_NAME}:latest"
+                }
+            }
+        }
+        
+        stage('Push to ECR') {
+            steps {
+                echo 'Pushing image to Amazon ECR...'
+                script {
+                    sh """
+                        # Login to ECR
+                        aws ecr get-login-password --region ${AWS_REGION} | \
+                        docker login --username AWS --password-stdin ${ECR_REGISTRY}
+                        
+                        # Create ECR repository if it doesn't exist
+                        aws ecr describe-repositories --repository-names ${IMAGE_NAME} --region ${AWS_REGION} || \
+                        aws ecr create-repository --repository-name ${IMAGE_NAME} --region ${AWS_REGION}
+                        
+                        # Push images
+                        docker push ${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}
+                        docker push ${ECR_REGISTRY}/${IMAGE_NAME}:latest
+                    """
+                }
+            }
+        }
+        
+        stage('Cleanup') {
+            steps {
+                echo 'Cleaning up local Docker images...'
+                sh """
+                    docker rmi ${IMAGE_NAME}:${IMAGE_TAG} || true
+                    docker rmi ${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG} || true
+                    docker rmi ${ECR_REGISTRY}/${IMAGE_NAME}:latest || true
+                """
+            }
+        }
+    }
+    
+    post {
+        success {
+            echo '✅ Pipeline completed successfully!'
+            echo "Image pushed to: ${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+        }
+        failure {
+            echo '❌ Pipeline failed!'
+        }
+        always {
+            echo 'Cleaning workspace...'
+            cleanWs()
+        }
+    }
+}

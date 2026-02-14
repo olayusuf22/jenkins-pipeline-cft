@@ -1,0 +1,405 @@
+# Jenkins CI/CD Pipeline on AWS
+
+Complete infrastructure-as-code deployment of Jenkins on AWS using CloudFormation, with pre-configured CI/CD capabilities.
+
+[![AWS](https://img.shields.io/badge/AWS-CloudFormation-orange)](https://aws.amazon.com/cloudformation/)
+[![Jenkins](https://img.shields.io/badge/Jenkins-Latest-red)](https://www.jenkins.io/)
+[![Docker](https://img.shields.io/badge/Docker-Enabled-blue)](https://www.docker.com/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+## 📋 Table of Contents
+
+- [Overview](#overview)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Prerequisites](#prerequisites)
+- [Quick Start](#quick-start)
+- [Deployment](#deployment)
+- [Usage](#usage)
+- [Pipeline Examples](#pipeline-examples)
+- [Troubleshooting](#troubleshooting)
+- [Cost Estimation](#cost-estimation)
+- [Cleanup](#cleanup)
+
+---
+
+## 🎯 Overview
+
+Deploy a production-ready Jenkins CI/CD server on AWS in **15 minutes**. This CloudFormation template creates:
+
+- ✅ Jenkins server with Docker, AWS CLI, kubectl pre-installed
+- ✅ VPC with secure networking
+- ✅ S3 bucket for build artifacts
+- ✅ IAM roles for AWS service integration
+- ✅ Encrypted storage
+- ✅ Ready-to-use CI/CD pipelines
+
+Perfect for:
+- DevOps automation
+- Container build pipelines (Docker/ECR)
+- AWS deployments (ECS, Lambda, EC2)
+- Automated testing and deployment
+
+---
+
+## ✨ Features
+
+### 🛠️ Pre-installed Tools
+- **Jenkins** - Latest stable version
+- **Docker** - For containerized builds
+- **AWS CLI v2** - AWS service integration
+- **kubectl** - Kubernetes deployments
+- **Git** - Source control
+- **Java 17** - Amazon Corretto
+
+### ☁️ AWS Integration
+- Amazon ECR (Container Registry)
+- Amazon ECS (Container Service)
+- Amazon S3 (Artifact Storage)
+- AWS Lambda
+- AWS CodeDeploy & CodePipeline
+- CloudFormation
+
+### 🔒 Security
+- Encrypted EBS volumes
+- IAM roles (no hardcoded credentials)
+- Security groups
+- SSM Parameter Store for secrets
+- VPC isolation
+
+---
+
+## 🏗️ Architecture
+
+```
+VPC (10.0.0.0/16)
+├── Public Subnet
+│   └── Jenkins EC2 (t3.medium)
+│       ├── Elastic IP
+│       ├── 30GB Root Volume (encrypted)
+│       ├── 50GB Data Volume (encrypted)
+│       └── Port 8080 (Jenkins)
+├── Security Group
+│   ├── SSH :22
+│   ├── Jenkins :8080
+│   └── HTTPS :443
+├── S3 Bucket (Artifacts)
+└── SSM Parameter (Admin Password)
+```
+
+---
+
+## 📦 Prerequisites
+
+1. **AWS Account** with permissions to create:
+   - VPC, EC2, IAM, S3, CloudFormation
+
+2. **AWS CLI** installed and configured:
+   ```bash
+   aws --version
+   aws configure
+   ```
+
+3. **EC2 Key Pair** in your region:
+   - Create at: [EC2 Console](https://console.aws.amazon.com/ec2/) → Key Pairs
+
+4. **Your IP Address**:
+   - Get at: [What Is My IP](https://whatismyipaddress.com/)
+
+---
+
+## 🚀 Quick Start
+
+### 1. Clone Repository
+
+```bash
+git clone https://github.com/your-username/jenkins-cicd-aws.git
+cd jenkins-cicd-aws
+```
+
+### 2. Configure Parameters
+
+Edit `parameters.json`:
+
+```json
+[
+  {
+    "ParameterKey": "KeyName",
+    "ParameterValue": "your-keypair-name"
+  },
+  {
+    "ParameterKey": "SSHLocation",
+    "ParameterValue": "YOUR_IP/32"
+  }
+]
+```
+
+### 3. Deploy
+
+**Using AWS CLI:**
+```bash
+aws cloudformation create-stack \
+  --stack-name jenkins-pipeline \
+  --template-body file://jenkins-cicd-pipeline.yaml \
+  --parameters file://parameters.json \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --region us-east-1
+```
+
+**Using AWS Console:**
+1. Go to [CloudFormation Console](https://console.aws.amazon.com/cloudformation/)
+2. Create Stack → Upload `jenkins-cicd-pipeline.yaml`
+3. Fill parameters → Create
+
+### 4. Get Jenkins URL & Password
+
+After ~15 minutes:
+
+```bash
+# Get URL
+aws cloudformation describe-stacks \
+  --stack-name jenkins-pipeline \
+  --query "Stacks[0].Outputs[?OutputKey=='JenkinsURL'].OutputValue" \
+  --output text
+
+# Get Password
+aws ssm get-parameter \
+  --name "/jenkins-pipeline/jenkins/initial-admin-password" \
+  --with-decryption \
+  --query Parameter.Value \
+  --output text
+```
+
+### 5. Setup Jenkins
+
+1. Open Jenkins URL in browser
+2. Enter initial admin password
+3. Install suggested plugins
+4. Create admin user
+5. Start building! 🚀
+
+---
+
+## 💻 Usage
+
+### Create Your First Pipeline
+
+1. New Item → Pipeline
+2. Name: `docker-build-pipeline`
+3. Paste this:
+
+```groovy
+pipeline {
+    agent any
+    
+    environment {
+        AWS_ACCOUNT_ID = '533267416130'
+        IMAGE_NAME = 'my-app'
+    }
+    
+    stages {
+        stage('Build Docker Image') {
+            steps {
+                sh "docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} ."
+            }
+        }
+        
+        stage('Push to ECR') {
+            steps {
+                sh """
+                    aws ecr get-login-password | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com
+                    docker tag ${IMAGE_NAME}:${BUILD_NUMBER} ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/${IMAGE_NAME}:${BUILD_NUMBER}
+                    docker push ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/${IMAGE_NAME}:${BUILD_NUMBER}
+                """
+            }
+        }
+    }
+}
+```
+
+4. Save → Build Now
+
+---
+
+## 📝 Pipeline Examples
+
+### Node.js Application
+
+```groovy
+pipeline {
+    agent any
+    stages {
+        stage('Install') {
+            steps {
+                sh 'npm install'
+            }
+        }
+        stage('Test') {
+            steps {
+                sh 'npm test'
+            }
+        }
+        stage('Build') {
+            steps {
+                sh 'npm run build'
+            }
+        }
+        stage('Deploy') {
+            steps {
+                sh 'aws s3 sync dist/ s3://my-website/'
+            }
+        }
+    }
+}
+```
+
+### Python Application
+
+```groovy
+pipeline {
+    agent any
+    stages {
+        stage('Setup') {
+            steps {
+                sh '''
+                    python3 -m venv venv
+                    . venv/bin/activate
+                    pip install -r requirements.txt
+                '''
+            }
+        }
+        stage('Test') {
+            steps {
+                sh '''
+                    . venv/bin/activate
+                    pytest
+                '''
+            }
+        }
+    }
+}
+```
+
+See `JENKINS_PIPELINE_GUIDE.md` for more examples.
+
+---
+
+## 🐛 Troubleshooting
+
+### Can't Access Jenkins
+
+**Check status:**
+```bash
+aws cloudformation describe-stacks --stack-name jenkins-pipeline
+```
+
+**Verify Jenkins is running:**
+```bash
+ssh -i your-keypair.pem ec2-user@YOUR_IP
+sudo systemctl status jenkins
+```
+
+### Password Not Found
+
+Wait 2-3 minutes after stack creation, then retry:
+```bash
+aws ssm get-parameter --name "/jenkins-pipeline/jenkins/initial-admin-password" --with-decryption
+```
+
+### Docker Permission Denied
+
+```bash
+ssh -i your-keypair.pem ec2-user@YOUR_IP
+sudo usermod -aG docker jenkins
+sudo systemctl restart jenkins
+```
+
+### More Help
+
+See `FIX_*.md` files in this repo for detailed troubleshooting.
+
+---
+
+## 💰 Cost Estimation
+
+Monthly costs (us-east-1, 24/7):
+
+| Resource | Cost |
+|----------|------|
+| EC2 t3.medium | ~$30 |
+| EBS (80 GB) | ~$8 |
+| S3 Storage | ~$0.02/GB |
+| **Total** | **~$40-50** |
+
+### Save Money
+- Stop instance when not in use → Save 70%
+- Use t3.small → Save 50%
+- Delete old S3 builds → Save storage costs
+
+---
+
+## 🗑️ Cleanup
+
+Delete everything:
+
+```bash
+# Delete stack
+aws cloudformation delete-stack --stack-name jenkins-pipeline
+
+# Empty S3 bucket first (if needed)
+aws s3 rm s3://jenkins-artifacts-YOUR_ACCOUNT_ID-us-east-1 --recursive
+```
+
+---
+
+## 📚 Documentation
+
+- `WINDOWS_CMD_GUIDE.md` - Windows deployment guide
+- `DEPLOYMENT_GUIDE.md` - Full deployment steps
+- `JENKINS_PIPELINE_GUIDE.md` - Pipeline examples
+- `CONNECT_TO_JENKINS.md` - Access instructions
+- `FIX_*.md` - Troubleshooting guides
+
+---
+
+## 🔐 Security Best Practices
+
+1. **Restrict SSH** - Use your IP, not 0.0.0.0/0
+2. **Enable HTTPS** - Configure SSL certificate
+3. **Regular updates** - Update Jenkins and plugins
+4. **Backup regularly** - Backup Jenkins home directory
+5. **Use IAM roles** - Don't hardcode AWS credentials
+
+---
+
+## 🤝 Contributing
+
+Contributions welcome! Please:
+1. Fork the repo
+2. Create a feature branch
+3. Submit a pull request
+
+---
+
+## 📄 License
+
+MIT License - See LICENSE file
+
+---
+
+## 🌟 Star This Repo
+
+If this helped you, please ⭐ star this repository!
+
+---
+
+## 📧 Support
+
+- Open an issue for bugs
+- Check existing issues first
+- Read troubleshooting guides
+
+---
+
+**Built with ❤️ for DevOps automation**
+
